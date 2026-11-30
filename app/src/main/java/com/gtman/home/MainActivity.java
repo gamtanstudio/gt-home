@@ -312,6 +312,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == 42) {
+            if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) pickMusicDir();
+            else toast("파일 접근을 허용해야 노래 폴더를 볼 수 있어요");
+            return;
+        }
         if (PanelService.inst != null) PanelService.inst.startLocation();
     }
 
@@ -351,14 +356,6 @@ public class MainActivity extends Activity {
     }
 
     private boolean pickedStart = false, pickedMusic = false;
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        super.onRequestPermissionsResult(code, perms, res);
-        if (code != 42) return;
-        if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) pickMusicDir();
-        else toast("파일 접근을 허용해야 노래 폴더를 볼 수 있어요");
-    }
 
     /** 싼슬라 자체 폴더 목록 (헤드유닛에 기본 폴더 고르기 화면이 없어서) */
     private void pickMusicDir() {
