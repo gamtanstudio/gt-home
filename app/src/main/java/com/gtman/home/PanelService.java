@@ -1140,6 +1140,14 @@ public class PanelService extends AccessibilityService {
                     return;
                 } catch (Exception ignored) { }
             }
+            // 시동 음악 폴더가 있으면 싼슬라 음악으로
+            CarMusic cm = CarMusic.get(this);
+            if (cm.hasFolder()) {
+                if (code == KeyEvent.KEYCODE_MEDIA_NEXT) cm.next();
+                else if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) cm.prev();
+                else cm.toggle();
+                return;
+            }
             // 틀고 있는 앱이 없으면 기본 음악 앱(VLC)으로
             ComponentName app = musicApp(this);
             if (app != null) {
@@ -1840,6 +1848,11 @@ public class PanelService extends AccessibilityService {
 
     /** 시동 걸면 기본 음악 앱(VLC)을 이어서 재생 */
     private void resumeMusic() {
+        if (CarMusic.get(this).hasFolder()) {   // 시동 음악 폴더가 있으면 싼슬라가 직접 재생
+            try { if (((AudioManager) getSystemService(Context.AUDIO_SERVICE)).isMusicActive()) return; } catch (Exception ignored) { }
+            CarMusic.get(this).startFolder();
+            return;
+        }
         ComponentName app = musicApp(this);
         String last = app != null ? app.getPackageName() : prefs().getString("last_music_pkg", null);
         if (last == null) return;
