@@ -224,8 +224,9 @@ public class MainActivity extends Activity {
         list.addView(row("시작음", prefs().getString("start_uri", null) == null ? "기본" : "내 음악 " + prefs().getInt("start_sec", 0) + "초부터", v -> chooseStart()));
         list.addView(row("시작음 들어보기", "▶", v -> { if (PanelService.inst != null) PanelService.inst.playStart(); }));
         toggleRow(list, "auto_music", "시동 걸면 음악 틀기");
-        String mt = prefs().getString("music_tree", null);
-        list.addView(row("시동 음악", mt == null ? "VLC 이어 듣기" : "폴더: " + treeName(mt), v -> chooseMusic()));
+        String mt = prefs().getString("music_tree", null), md = prefs().getString("music_dir", null);
+        list.addView(row("시동 음악", md != null ? "폴더: " + md.substring(md.lastIndexOf('/') + 1)
+                : mt == null ? "VLC 이어 듣기" : "폴더: " + treeName(mt), v -> chooseMusic()));
         toggleRow(list, "commute_ask", "출근길 사진관 안내 묻기");
         list.addView(row("홈 누르면 네비 자동 실행", auto ? "켬" : "끔", v -> {
             prefs().edit().putBoolean("auto_nav", !auto).apply(); showSettings(); }));
@@ -351,6 +352,39 @@ public class MainActivity extends Activity {
 
     private boolean pickedStart = false, pickedMusic = false;
 
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code != 42) return;
+        if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) pickMusicDir();
+        else toast("파일 접근을 허용해야 노래 폴더를 볼 수 있어요");
+    }
+
+    /** 싼슬라 자체 폴더 목록 (헤드유닛에 기본 폴더 고르기 화면이 없어서) */
+    private void pickMusicDir() {
+        toast("노래 폴더 찾는 중…");
+        new Thread(() -> {
+            final java.util.List<String[]> fs = CarMusic.musicFolders(this);
+            runOnUiThread(() -> {
+                if (fs.isEmpty()) { toast("노래가 든 폴더를 못 찾았어요"); return; }
+                String[] items = new String[fs.size()];
+                for (int i = 0; i < fs.size(); i++) {
+                    String p = fs.get(i)[0];
+                    String name = p.substring(p.lastIndexOf('/') + 1);
+                    String parent = p.substring(0, Math.max(0, p.lastIndexOf('/')));
+                    items[i] = name + "  (" + fs.get(i)[1] + "곡)\n" + parent;
+                }
+                new AlertDialog.Builder(this).setTitle("노래 폴더 고르기").setItems(items, (d, w) -> {
+                    prefs().edit().putString("music_dir", fs.get(w)[0]).remove("music_tree").apply();
+                    CarMusic.get(this).stop();
+                    CarMusic.get(this).startFolder();
+                    toast("이 폴더 노래를 시동 걸 때 섞어서 틀게요");
+                    showSettings();
+                }).setNegativeButton("취소", null).show();
+            });
+        }).start();
+    }
+
     private String treeName(String t) {
         try {
             String id = android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(t));
@@ -363,15 +397,14 @@ public class MainActivity extends Activity {
         String[] items = {"노래 폴더 고르기 (싼슬라가 바로 재생)", "VLC 이어 듣기 (예전 방식)", "지금 틀어 보기"};
         new AlertDialog.Builder(this).setTitle("시동 음악").setItems(items, (d, w) -> {
             if (w == 0) {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                try { startActivityForResult(i, 41); } catch (Exception e) {
-                    android.widget.Toast.makeText(this, "폴더를 고를 수 없어요", android.widget.Toast.LENGTH_LONG).show(); }
+                if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 42);
+                else pickMusicDir();
             } else if (w == 1) {
                 CarMusic.get(this).stop();
-                prefs().edit().remove("music_tree").apply(); showSettings();
+                prefs().edit().remove("music_tree").remove("music_dir").apply(); showSettings();
             } else {
-                if (prefs().getString("music_tree", null) == null) toast("먼저 노래 폴더를 골라 주세요");
+                if (!CarMusic.get(this).hasFolder()) toast("먼저 노래 폴더를 골라 주세요");
                 else { CarMusic.get(this).startFolder(); toast("섞어서 틀게요"); }
             }
         }).show();

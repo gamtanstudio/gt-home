@@ -47,18 +47,100 @@ class CarMusic {
 
     private android.content.SharedPreferences prefs() { return c.getSharedPreferences("gthome", Context.MODE_PRIVATE); }
 
-    boolean hasFolder() { return prefs().getString("music_tree", null) != null; }
+    boolean hasFolder() { return prefs().getString("music_dir", null) != null || prefs().getString("music_tree", null) != null; }
+
+    static boolean isAudio(String name) {
+        String lo = name == null ? "" : name.toLowerCase();
+        return lo.endsWith(".mp3") || lo.endsWith(".m4a") || lo.endsWith(".flac")
+                || lo.endsWith(".wav") || lo.endsWith(".ogg") || lo.endsWith(".aac");
+    }
+
+    /** 기기 안에서 노래가 들어 있는 폴더 목록: {경로, 곡 수} (곡 많은 순) */
+    static List<String[]> musicFolders(Context c) {
+        java.util.Map<String, Integer> m = new java.util.HashMap<>();
+        try (Cursor cur = c.getContentResolver().query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                new String[]{android.provider.MediaStore.Audio.Media.DATA}, null, null, null)) {
+            if (cur != null) while (cur.moveToNext()) {
+                String d = cur.getString(0);
+                if (d == null) continue;
+                int k = d.lastIndexOf('/');
+                if (k <= 0) continue;
+                String dir = d.substring(0, k);
+                m.put(dir, m.getOrDefault(dir, 0) + 1);
+            }
+        } catch (Exception ignored) { }
+        if (m.isEmpty()) {   // 미디어 목록이 비어 있으면 직접 찾아보기
+            java.util.Set<String> roots = new java.util.LinkedHashSet<>();
+            roots.add("/sdcard");
+            java.io.File[] st = new java.io.File("/storage").listFiles();
+            if (st != null) for (java.io.File f : st) if (!f.getName().equals("self") && !f.getName().equals("emulated")) roots.add(f.getPath());
+            roots.add("/mnt/media_rw");
+            for (String r : roots) walkDirs(new java.io.File(r), m, 0);
+        }
+        List<String[]> out = new ArrayList<>();
+        for (java.util.Map.Entry<String, Integer> e : m.entrySet()) out.add(new String[]{e.getKey(), String.valueOf(e.getValue())});
+        Collections.sort(out, (x, y) -> Integer.parseInt(y[1]) - Integer.parseInt(x[1]));
+        return out;
+    }
+
+    private static void walkDirs(java.io.File dir, java.util.Map<String, Integer> m, int depth) {
+        if (depth > 4 || m.size() > 300) return;
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return;
+        int n = 0;
+        for (java.io.File f : fs) {
+            if (f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) { if (!f.getName().equals("Android")) walkDirs(f, m, depth + 1); }
+            else if (isAudio(f.getName())) n++;
+        }
+        if (n > 0) m.put(dir.getPath(), n);
+    }
+
+    /** 경로 폴더(하위 폴더 포함)의 노래 */
+    private void scanDir(String dir, List<Uri> out, List<String> names) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        try (Cursor cur = c.getContentResolver().query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                new String[]{android.provider.MediaStore.Audio.Media.DATA}, null, null, null)) {
+            if (cur != null) while (cur.moveToNext()) {
+                String d = cur.getString(0);
+                if (d == null || !d.startsWith(dir + "/")) continue;
+                if (!new java.io.File(d).exists() || !seen.add(d)) continue;
+                out.add(Uri.fromFile(new java.io.File(d)));
+                names.add(baseName(d));
+            }
+        } catch (Exception ignored) { }
+        walkFiles(new java.io.File(dir), out, names, seen, 0);
+    }
+
+    private void walkFiles(java.io.File dir, List<Uri> out, List<String> names, java.util.Set<String> seen, int depth) {
+        if (depth > 4 || out.size() > 2000) return;
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (java.io.File f : fs) {
+            if (f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) walkFiles(f, out, names, seen, depth + 1);
+            else if (isAudio(f.getName()) && seen.add(f.getPath())) { out.add(Uri.fromFile(f)); names.add(baseName(f.getName())); }
+        }
+    }
+
+    private static String baseName(String p) {
+        int s = p.lastIndexOf('/'); String n = s >= 0 ? p.substring(s + 1) : p;
+        int dot = n.lastIndexOf('.');
+        return dot > 0 ? n.substring(0, dot) : n;
+    }
 
     boolean isOn() { return mp != null; }
 
     /** 폴더 노래를 처음부터 섞어서 재생 (다른 스레드에서 목록 만들고 재생) */
     void startFolder() {
         final String t = prefs().getString("music_tree", null);
-        if (t == null) return;
+        final String dir = prefs().getString("music_dir", null);
+        if (t == null && dir == null) return;
         new Thread(() -> {
             List<Uri> u = new ArrayList<>();
             List<String> n = new ArrayList<>();
-            try {
+            if (dir != null) scanDir(dir, u, n);
+            else try {
                 Uri tree = Uri.parse(t);
                 scan(tree, DocumentsContract.getTreeDocumentId(tree), u, n, 0);
             } catch (Exception ignored) { }
