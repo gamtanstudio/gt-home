@@ -69,18 +69,49 @@ class CarMusic {
                 m.put(dir, m.getOrDefault(dir, 0) + 1);
             }
         } catch (Exception ignored) { }
-        if (m.isEmpty()) {   // 미디어 목록이 비어 있으면 직접 찾아보기
-            java.util.Set<String> roots = new java.util.LinkedHashSet<>();
-            roots.add("/sdcard");
-            java.io.File[] st = new java.io.File("/storage").listFiles();
-            if (st != null) for (java.io.File f : st) if (!f.getName().equals("self") && !f.getName().equals("emulated")) roots.add(f.getPath());
-            roots.add("/mnt/media_rw");
-            for (String r : roots) walkDirs(new java.io.File(r), m, 0);
-        }
+        // USB·SD카드는 미디어 목록에 안 잡히는 경우가 많아서 직접 찾아보기
+        java.util.Set<String> roots = removableRoots(c);
+        if (m.isEmpty()) roots.add("/sdcard");
+        for (String r : roots) walkDirs(new java.io.File(r), m, 0);
         List<String[]> out = new ArrayList<>();
         for (java.util.Map.Entry<String, Integer> e : m.entrySet()) out.add(new String[]{e.getKey(), String.valueOf(e.getValue())});
         Collections.sort(out, (x, y) -> Integer.parseInt(y[1]) - Integer.parseInt(x[1]));
         return out;
+    }
+
+    /** USB·SD카드 등 내부 저장소가 아닌 저장 장치들의 맨 위 경로 */
+    static java.util.Set<String> removableRoots(Context c) {
+        java.util.Set<String> roots = new java.util.LinkedHashSet<>();
+        try {   // 안드로이드가 알고 있는 저장 장치
+            android.os.storage.StorageManager sm = (android.os.storage.StorageManager) c.getSystemService(Context.STORAGE_SERVICE);
+            for (android.os.storage.StorageVolume v : sm.getStorageVolumes()) {
+                if (v.isPrimary()) continue;
+                try {
+                    String p = (String) v.getClass().getMethod("getPath").invoke(v);
+                    if (p != null) roots.add(p);
+                } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+        try {   // 앱 폴더 경로에서 장치 맨 위 찾기
+            for (java.io.File f : c.getExternalFilesDirs(null)) {
+                if (f == null) continue;
+                String p = f.getPath(); int k = p.indexOf("/Android/");
+                if (k > 0 && !p.startsWith("/storage/emulated")) roots.add(p.substring(0, k));
+            }
+        } catch (Exception ignored) { }
+        for (String base : new String[]{"/storage", "/mnt/media_rw", "/mnt"}) {
+            java.io.File[] st = new java.io.File(base).listFiles();
+            if (st == null) continue;
+            for (java.io.File f : st) {
+                String n = f.getName();
+                if (n.equals("self") || n.equals("emulated") || n.equals("runtime") || n.equals("user")
+                        || n.equals("asec") || n.equals("obb") || n.equals("secure") || n.equals("appfuse")
+                        || n.equals("sdcard") || n.equals("media_rw") || n.equals("expand") || n.equals("vendor")
+                        || n.equals("product") || n.equals("installer") || n.equals("pass_through")) continue;
+                if (f.isDirectory() && f.canRead()) roots.add(f.getPath());
+            }
+        }
+        return roots;
     }
 
     private static void walkDirs(java.io.File dir, java.util.Map<String, Integer> m, int depth) {
