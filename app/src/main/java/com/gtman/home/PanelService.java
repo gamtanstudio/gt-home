@@ -97,7 +97,9 @@ public class PanelService extends AccessibilityService {
 
     // 지금 재생 중인 곡
     private MediaController ctrl;
-    private TextView mTitle, mArtist, mPlay;
+    private TextView mTitle, mArtist, mPlay, mFav;
+    static final String GT_PKG = "com.gtman.browser";
+    static final ComponentName GT_MUSIC = new ComponentName(GT_PKG, "com.gtman.browser.MusicActivity");
     private ImageView mArt;
 
     // ------------------------------------------------------------------
@@ -422,6 +424,14 @@ public class PanelService extends AccessibilityService {
         br.setSingleLine(true);
         br.setEllipsize(android.text.TextUtils.TruncateAt.END);
         quick.addView(br, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (resolve(this, GT_MUSIC.flattenToString()) != null) {
+            View qs = new View(this);
+            quick.addView(qs, new LinearLayout.LayoutParams(dp(10), 1));
+            TextView gm = chip("🎵  GT 뮤직", v -> launchFull(this, GT_MUSIC));
+            gm.setTextSize(13);
+            gm.setSingleLine(true);
+            quick.addView(gm, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
         qlp.topMargin = dp(10);
         col.addView(quick, qlp);
@@ -786,9 +796,30 @@ public class PanelService extends AccessibilityService {
         mPlay = mediaBtn("⏯", KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
         media.addView(mPlay);
         media.addView(mediaBtn("⏭", KeyEvent.KEYCODE_MEDIA_NEXT));
+        mFav = new TextView(this);
+        mFav.setText("♡");
+        mFav.setTextSize(20);
+        mFav.setTextColor(Color.parseColor("#FF6B8A"));
+        mFav.setGravity(Gravity.CENTER);
+        mFav.setVisibility(View.GONE);
+        mFav.setOnClickListener(v -> {
+            try {
+                if (ctrl != null && GT_PKG.equals(ctrl.getPackageName())) {
+                    ctrl.getTransportControls().sendCustomAction("gt_fav", null);
+                    mFav.setText("♥");
+                    ui.postDelayed(() -> { if (mFav != null) mFav.setText("♡"); }, 1500);
+                    toast("GT 뮤직 보관함 ♥");
+                }
+            } catch (Exception ignored) { }
+        });
+        media.addView(mFav, new LinearLayout.LayoutParams(dp(40), dp(44)));
         txt.setOnClickListener(v -> {
             if (webIsMedia()) { setMode(MODE_WEB); return; }
             if (!mediaAllowed()) { openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS); return; }
+            if (ctrl != null && GT_PKG.equals(ctrl.getPackageName()) && resolve(this, GT_MUSIC.flattenToString()) != null) {
+                launchFull(this, GT_MUSIC);
+                return;
+            }
             ComponentName app = musicApp(this);
             if (app != null) launchFull(this, app); else openHome("music", -1);
         });
@@ -847,6 +878,10 @@ public class PanelService extends AccessibilityService {
 
     private void refreshMedia0() {
         if (mTitle == null) return;
+        if (mFav != null) {
+            boolean gt = !webIsMedia() && ctrl != null && GT_PKG.equals(ctrl.getPackageName());
+            mFav.setVisibility(gt ? View.VISIBLE : View.GONE);
+        }
         if (webIsMedia()) {
             mTitle.setText(webTitle.isEmpty() ? "싼슬라튜브" : webTitle);
             mArtist.setText("싼슬라튜브");

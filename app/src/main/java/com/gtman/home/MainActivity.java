@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
     private void showHome() {
         homeMode = true;
         otherScreen = false;
+        checkUpdate();
         askLocationOnce();
         LinearLayout box = page();
         box.setGravity(Gravity.CENTER);
@@ -644,6 +645,59 @@ public class MainActivity extends Activity {
     private String versionName() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (Exception e) { return "?"; }
+    }
+
+    // 시동 걸고 홈이 뜰 때 새 버전이 있으면 물어봄 (6시간에 한 번 확인, "나중에"는 하루 쉼)
+    private static boolean upBusy = false;
+
+    private void checkUpdate() {
+        if (upBusy) return;
+        long now = System.currentTimeMillis();
+        SharedPreferences p = prefs();
+        if (now - p.getLong("up_checked", 0) < 6L * 3600 * 1000) return;
+        if (now < p.getLong("up_snooze", 0)) return;
+        p.edit().putLong("up_checked", now).apply();
+        upBusy = true;
+        new Thread(() -> {
+            int code = 0;
+            String name = "";
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL(APK_URL.replace("gt-home.apk", "gt-home.json")).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() == 200) {
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[2048];
+                    int n;
+                    while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                    in.close();
+                    org.json.JSONObject o = new org.json.JSONObject(b.toString("UTF-8"));
+                    code = o.optInt("code", 0);
+                    name = o.optString("name", "");
+                }
+                c.disconnect();
+            } catch (Exception ignored) { }
+            upBusy = false;
+            int mine = 0;
+            try { mine = (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Exception ignored) { }
+            if (code <= mine) return;
+            final String ver = name;
+            ui.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try {
+                    new AlertDialog.Builder(this)
+                            .setTitle("싼슬라 새 버전이 있어요")
+                            .setMessage((ver.isEmpty() ? "" : ver + " ") + "업데이트할까요?")
+                            .setPositiveButton("업데이트", (d, w) -> update())
+                            .setNegativeButton("나중에", (d, w) ->
+                                    prefs().edit().putLong("up_snooze", System.currentTimeMillis() + 24L * 3600 * 1000).apply())
+                            .show();
+                } catch (Exception ignored) { }
+            });
+        }).start();
     }
 
     private void update() {
