@@ -272,6 +272,7 @@ public class PanelService extends AccessibilityService {
     }
 
     void hidePanel() {
+        hideBubbleMenu();
         exitVideoFull(true);
         parkWeb();
         if (!attached) return;
@@ -615,7 +616,7 @@ public class PanelService extends AccessibilityService {
     private View.OnTouchListener bubbleTouch() {
         return new View.OnTouchListener() {
             float sx, sy; int x0, y0; boolean moved, longDone;
-            final Runnable longPress = () -> { longDone = true; openHome("settings", -1); };
+            final Runnable longPress = () -> { longDone = true; showBubbleMenu(); };
             @Override public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
@@ -646,6 +647,44 @@ public class PanelService extends AccessibilityService {
                 return false;
             }
         };
+    }
+
+    // 사진 꾹: 작은 메뉴 (전체 앱 · 설정)
+    private View bubbleMenu;
+
+    private void hideBubbleMenu() {
+        if (bubbleMenu == null) return;
+        try { wm.removeView(bubbleMenu); } catch (Exception ignored) { }
+        bubbleMenu = null;
+    }
+
+    private void showBubbleMenu() {
+        hideBubbleMenu();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(6), dp(6), dp(6));
+        box.setBackground(round(Color.parseColor("#EE14161C"), dp(18)));
+        TextView apps = pillBtn("▦  전체 앱", v -> { hideBubbleMenu(); openHome("apps", -1); });
+        TextView set = pillBtn("⚙  설정", v -> { hideBubbleMenu(); openHome("settings", -1); });
+        apps.setTextSize(17); set.setTextSize(17);
+        box.addView(apps);
+        box.addView(set);
+        box.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { hideBubbleMenu(); return true; }
+            return false;
+        });
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(-2, -2,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.START;
+        int mw = dp(150);
+        boolean leftSide = lp.x > screenW() / 2;           // 사진이 오른쪽이면 메뉴는 왼쪽에
+        p.x = leftSide ? Math.max(0, lp.x - mw - dp(8)) : Math.min(screenW() - mw, lp.x + lp.width + dp(8));
+        p.y = Math.max(statusBarH(), lp.y + lp.height / 2 - dp(50));
+        try { wm.addView(box, p); bubbleMenu = box; } catch (Exception ignored) { }
+        ui.postDelayed(this::hideBubbleMenu, 6000);
     }
 
     private void bubbleNext() {
