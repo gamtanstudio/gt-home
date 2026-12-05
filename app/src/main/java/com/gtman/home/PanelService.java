@@ -702,7 +702,7 @@ public class PanelService extends AccessibilityService {
     // ---------- 아래 버튼 줄: 튜브 · 브라우저 · 음악 · 전화 (네비가 앞에 있을 때·반반일 때만) ----------
     private final List<View> dockViews = new ArrayList<>();
     private boolean navFront = false, dockSplit = false;
-    private static final String[] DOCK_ICON = {"▶", "◎", "♪", "☎"};
+    private static final String[] DOCK_ICON = {"▶", "◎", "♪", "✆"};
     private static final String[] DOCK_LABEL = {"튜브", "브라우저", "음악", "전화"};
     private static final int[] DOCK_COLOR = {0xFFE04848, 0xFF4A6FD0, 0xFF2EA06C, 0xFF3C96DC};
 
@@ -721,63 +721,44 @@ public class PanelService extends AccessibilityService {
     }
 
     private void showDock(boolean split) {
+        // 테슬라처럼: 맨 위 상태바 줄(집·N 아이콘 오른쪽)에 하얀 아이콘 4개를 한 줄로
         hideDock();
         dockSplit = split;
-        int W = screenW(), H = screenH();
-        // 화면 크기에 맞춰 키움 (헤드유닛에서 너무 작았음) · 왼쪽 가운데에 세로로 모아 둠
-        int circle = Math.max(dp(48), Math.round(W * 0.036f));   // 7.9.2보다 작게
-        float k = circle / (float) dp(56);
-        int bw = circle + dp(18), bh = circle + Math.round(dp(30) * k);
-        int gap = Math.round(H * 0.10f);                 // 버튼 사이 간격 (붙지 않게)
-        int top0 = Math.round(H * 0.28f);                 // 왼쪽 위 길 안내 카드 아래부터
-        boolean navRight = split && prefs().getBoolean("split_swap", false);
+        int W = screenW();
+        int barH = Math.max(dp(28), statusBarH());
+        int sz = barH;                                  // 아이콘 칸 크기 = 상태바 높이
+        int gap = Math.round(barH * 0.55f);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 0; i < 4; i++) {
             final int idx = i;
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setGravity(Gravity.CENTER_HORIZONTAL);
-            FrameLayout ring = new FrameLayout(this);
-            GradientDrawable outer = new GradientDrawable();
-            outer.setShape(GradientDrawable.OVAL);
-            outer.setColor(Color.parseColor("#CC14161C"));
-            outer.setStroke(dp(2), Color.parseColor("#DDFFFFFF"));
-            ring.setBackground(outer);
             TextView ic = new TextView(this);
             ic.setText(DOCK_ICON[i]);
             ic.setTextColor(Color.WHITE);
-            ic.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, circle * 0.40f);
+            ic.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sz * 0.52f);
             ic.setGravity(Gravity.CENTER);
-            GradientDrawable inner = new GradientDrawable();
-            inner.setShape(GradientDrawable.OVAL);
-            inner.setColor(DOCK_COLOR[i]);
-            ic.setBackground(inner);
-            FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-1, -1);
-            il.setMargins(dp(5), dp(5), dp(5), dp(5));
-            ring.addView(ic, il);
-            col.addView(ring, new LinearLayout.LayoutParams(circle, circle));
-            TextView lab = new TextView(this);
-            lab.setText(DOCK_LABEL[i]);
-            lab.setTextColor(Color.WHITE);
-            lab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(dp(11), circle * 0.20f));
-            lab.setPadding(dp(7), dp(1), dp(7), dp(2));
-            lab.setBackground(round(Color.parseColor("#AA000000"), dp(9)));
-            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-2, -2);
-            ll.topMargin = dp(3);
-            col.addView(lab, ll);
-            col.setAlpha(0.6f);   // 반투명 (지도가 비쳐 보이게)
-            col.setOnClickListener(v -> dockTap(idx));
-            col.setOnLongClickListener(v -> { dockLong(idx); return true; });
-            int left = (navRight ? W / 2 : 0) + Math.round(W * 0.012f);
-            WindowManager.LayoutParams p = new WindowManager.LayoutParams(bw, bh,
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            p.gravity = Gravity.TOP | Gravity.START;
-            p.x = left;
-            p.y = top0 + i * gap;
-            try { wm.addView(col, p); dockViews.add(col); } catch (Exception ignored) { }
+            ic.setShadowLayer(dp(3), 0, 0, Color.parseColor("#AA000000"));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(Color.parseColor("#55000000"));
+            ic.setBackground(bg);
+            ic.setOnClickListener(v -> dockTap(idx));
+            ic.setOnLongClickListener(v -> { dockLong(idx); return true; });
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.round(sz * 0.92f), Math.round(sz * 0.92f));
+            if (i > 0) l.leftMargin = gap;
+            row.addView(ic, l);
         }
+        row.setAlpha(0.9f);
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(-2, barH,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.START;
+        p.x = Math.round(W * 0.19f);                    // 집·N 아이콘 다음부터
+        p.y = 0;
+        try { wm.addView(row, p); dockViews.add(row); } catch (Exception ignored) { }
     }
 
     private ComponentName dockApp(int i) {
