@@ -347,7 +347,7 @@ public class PanelService extends AccessibilityService {
             return;
         }
         if (mode == MODE_BUBBLE) {   // 조금 큰 동그란 사진: 처음엔 오른쪽 가운데, 끌어서 옮기면 그 자리 기억
-            int sz = dp(100);
+            int sz = Math.max(dp(100), Math.round(screenW() * 0.085f));   // 화면이 크면 사진도 크게
             lp.width = sz;
             lp.height = sz;
             lp.gravity = Gravity.TOP | Gravity.START;
@@ -702,7 +702,6 @@ public class PanelService extends AccessibilityService {
     // ---------- 아래 버튼 줄: 튜브 · 브라우저 · 음악 · 전화 (네비가 앞에 있을 때·반반일 때만) ----------
     private final List<View> dockViews = new ArrayList<>();
     private boolean navFront = false, dockSplit = false;
-    private static final float[] DOCK_X = {0.25f, 0.40f, 0.71f, 0.87f};
     private static final String[] DOCK_ICON = {"▶", "◎", "♪", "☎"};
     private static final String[] DOCK_LABEL = {"튜브", "브라우저", "음악", "전화"};
     private static final int[] DOCK_COLOR = {0xFFE04848, 0xFF4A6FD0, 0xFF2EA06C, 0xFF3C96DC};
@@ -725,7 +724,12 @@ public class PanelService extends AccessibilityService {
         hideDock();
         dockSplit = split;
         int W = screenW(), H = screenH();
-        int bw = dp(70), bh = dp(86), circle = dp(56);
+        // 화면 크기에 맞춰 키움 (헤드유닛에서 너무 작았음) · 왼쪽 가운데에 세로로 모아 둠
+        int circle = Math.max(dp(56), Math.round(W * 0.052f));
+        float k = circle / (float) dp(56);
+        int bw = circle + dp(18), bh = circle + Math.round(dp(30) * k);
+        int gap = Math.round(H * 0.115f);                 // 버튼 사이 간격 (붙지 않게)
+        int top0 = Math.round(H * 0.28f);                 // 왼쪽 위 길 안내 카드 아래부터
         boolean navRight = split && prefs().getBoolean("split_swap", false);
         for (int i = 0; i < 4; i++) {
             final int idx = i;
@@ -741,7 +745,7 @@ public class PanelService extends AccessibilityService {
             TextView ic = new TextView(this);
             ic.setText(DOCK_ICON[i]);
             ic.setTextColor(Color.WHITE);
-            ic.setTextSize(22);
+            ic.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, circle * 0.40f);
             ic.setGravity(Gravity.CENTER);
             GradientDrawable inner = new GradientDrawable();
             inner.setShape(GradientDrawable.OVAL);
@@ -754,7 +758,7 @@ public class PanelService extends AccessibilityService {
             TextView lab = new TextView(this);
             lab.setText(DOCK_LABEL[i]);
             lab.setTextColor(Color.WHITE);
-            lab.setTextSize(11);
+            lab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(dp(11), circle * 0.20f));
             lab.setPadding(dp(7), dp(1), dp(7), dp(2));
             lab.setBackground(round(Color.parseColor("#AA000000"), dp(9)));
             LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-2, -2);
@@ -762,15 +766,15 @@ public class PanelService extends AccessibilityService {
             col.addView(lab, ll);
             col.setOnClickListener(v -> dockTap(idx));
             col.setOnLongClickListener(v -> { dockLong(idx); return true; });
-            float fx = split ? DOCK_X[i] * 0.5f + (navRight ? 0.5f : 0f) : DOCK_X[i];
+            int left = (navRight ? W / 2 : 0) + Math.round(W * 0.012f);
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(bw, bh,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
             p.gravity = Gravity.TOP | Gravity.START;
-            p.x = Math.round(W * fx) - bw / 2;
-            p.y = Math.round(H * 0.80f) - circle / 2;
+            p.x = left;
+            p.y = top0 + i * gap;
             try { wm.addView(col, p); dockViews.add(col); } catch (Exception ignored) { }
         }
     }
