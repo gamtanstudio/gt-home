@@ -10,8 +10,8 @@ android {
         applicationId "com.gtman.home"
         minSdk 29
         targetSdk 34
-        versionCode 55
-        versionName "7.9.3"
+        versionCode 56
+        versionName "7.9.4"
     }
 
     signingConfigs {
