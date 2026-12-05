@@ -725,10 +725,10 @@ public class PanelService extends AccessibilityService {
         dockSplit = split;
         int W = screenW(), H = screenH();
         // 화면 크기에 맞춰 키움 (헤드유닛에서 너무 작았음) · 왼쪽 가운데에 세로로 모아 둠
-        int circle = Math.max(dp(56), Math.round(W * 0.052f));
+        int circle = Math.max(dp(48), Math.round(W * 0.036f));   // 7.9.2보다 작게
         float k = circle / (float) dp(56);
         int bw = circle + dp(18), bh = circle + Math.round(dp(30) * k);
-        int gap = Math.round(H * 0.115f);                 // 버튼 사이 간격 (붙지 않게)
+        int gap = Math.round(H * 0.10f);                 // 버튼 사이 간격 (붙지 않게)
         int top0 = Math.round(H * 0.28f);                 // 왼쪽 위 길 안내 카드 아래부터
         boolean navRight = split && prefs().getBoolean("split_swap", false);
         for (int i = 0; i < 4; i++) {
@@ -764,6 +764,7 @@ public class PanelService extends AccessibilityService {
             LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-2, -2);
             ll.topMargin = dp(3);
             col.addView(lab, ll);
+            col.setAlpha(0.6f);   // 반투명 (지도가 비쳐 보이게)
             col.setOnClickListener(v -> dockTap(idx));
             col.setOnLongClickListener(v -> { dockLong(idx); return true; });
             int left = (navRight ? W / 2 : 0) + Math.round(W * 0.012f);
