@@ -205,7 +205,7 @@ public class MainActivity extends Activity {
 
         list.addView(row("네비 앱", navName, v -> showApps(-2)));
         boolean split = PanelService.splitLayout(this);
-        list.addView(row("화면 방식", split ? "반반" : "떠 있는 패널", v -> {
+        list.addView(row("화면 방식", split ? "반반(예전)" : "네비 + 아래 버튼", v -> {
             prefs().edit().putString("layout", split ? "float" : "split").apply();
             if (PanelService.inst != null) { PanelService.inst.exitSplit(); PanelService.inst.rebuild(); }
             showSettings();
@@ -236,6 +236,7 @@ public class MainActivity extends Activity {
         list.addView(row("패널 폭 처음대로", "", v -> {
             prefs().edit().remove("panel_w").remove("web_w").apply(); toast("다시 기본 폭으로 했어요"); }));
         list.addView(row("음악 앱", musicName(), v -> showApps(-3)));
+        list.addView(row("아래 전화 버튼 앱", phoneName(), v -> showApps(-4)));
         list.addView(row("패널 오른쪽 여백", prefs().getInt("right_gap", 72) + "", v -> chooseGapFor("right_gap", "패널 오른쪽 여백")));
         list.addView(row("패널 위 여백", prefs().getInt("top_gap", 72) + "", v -> chooseGapFor("top_gap", "패널 위 여백")));
         list.addView(row("패널 아래 여백", prefs().getInt("bottom_gap", 84) + "", v -> chooseGapFor("bottom_gap", "패널 아래 여백")));
@@ -288,6 +289,13 @@ public class MainActivity extends Activity {
         lp.bottomMargin = dp(8);
         r.setLayoutParams(lp);
         return r;
+    }
+
+    private String phoneName() {
+        ComponentName c = PanelService.resolve(this, prefs().getString("dock_phone", null));
+        if (c == null) return "자동";
+        try { return String.valueOf(getPackageManager().getActivityInfo(c, 0).loadLabel(getPackageManager())); }
+        catch (Exception e) { return "자동"; }
     }
 
     private String musicName() {
@@ -532,7 +540,7 @@ public class MainActivity extends Activity {
         LinearLayout box = page();
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = title(pick == -2 ? "네비 고르기" : pick == -3 ? "음악 앱 고르기"
+        TextView t = title(pick == -2 ? "네비 고르기" : pick == -3 ? "음악 앱 고르기" : pick == -4 ? "전화 앱 고르기"
                 : pick >= 200 ? "오른쪽 반에 띄울 앱" : pick >= 100 ? "왼쪽 반에 띄울 앱"
                 : pick >= 0 ? "이 칸에 넣을 앱" : "전체 앱");
         top.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -597,6 +605,9 @@ public class MainActivity extends Activity {
             if (pick == -2) {
                 prefs().edit().putString("nav", cn.flattenToString()).apply();
                 showHome();
+            } else if (pick == -4) {
+                prefs().edit().putString("dock_phone", cn.flattenToString()).apply();
+                showSettings();
             } else if (pick == -3) {
                 prefs().edit().putString("music_app", cn.flattenToString()).apply();
                 PanelService.launchFull(this, cn);

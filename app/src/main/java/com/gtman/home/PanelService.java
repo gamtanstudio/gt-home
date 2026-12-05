@@ -110,6 +110,8 @@ public class PanelService extends AccessibilityService {
     protected void onServiceConnected() {
         inst = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (!prefs().getBoolean("dock_v1", false))   // 7.9: 패널 대신 네비 + 아래 버튼 줄로 한 번 바꿔 둠
+            prefs().edit().putBoolean("dock_v1", true).putString("layout", "float").apply();
         loadPhotos();
         setupMedia();
         startAuto();
@@ -120,6 +122,7 @@ public class PanelService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         hidePanel();
+        hideDock();
         ui.removeCallbacksAndMessages(null);
         inst = null;
         return super.onUnbind(intent);
@@ -153,19 +156,22 @@ public class PanelService extends AccessibilityService {
             if (cls == null || !cls.toString().endsWith("MainActivity")) return;
             // 홈 버튼으로 싼슬라 홈이 잠깐 지나갈 때는 패널을 내리지 않음 (영상이 끊기지 않게).
             // 설정·앱 고르기 화면은 열 때 따로 숨김.
-            if (MainActivity.otherScreen) { hidePanel(); return; }
+            if (MainActivity.otherScreen) { hidePanel(); navFront = false; updateDock(); return; }
+            navFront = false; updateDock();
             wantShow = true;
             if (!keyboardUp) showPanel();
             return;
         }
         lastPkg = pkg;
-        if (splitting || inSplit()) { wantShow = false; hidePanel(); return; } // 반반 화면일 땐 패널 숨김
+        if (splitting || inSplit()) { wantShow = false; hidePanel(); updateDock(); return; } // 반반 화면일 땐 패널 숨김
         ComponentName nav = navApp(this);
         boolean isNavOrHome = (nav != null && pkg.equals(nav.getPackageName())) || pkg.equals(getPackageName());
         if (!isNavOrHome && !isBigWindow(pkg, e.getClassName())) return; // 볼륨 창 같은 작은 팝업은 무시
         boolean show = (nav != null && pkg.equals(nav.getPackageName()))
                 || (pkg.equals(getPackageName()) && MainActivity.homeMode);
         wantShow = show;
+        navFront = nav != null && pkg.equals(nav.getPackageName());
+        updateDock();
         if (show && !keyboardUp) showPanel(); else hidePanel();
     }
 
@@ -202,6 +208,7 @@ public class PanelService extends AccessibilityService {
         boolean now = inSplit();
         if (now == wasSplit) return;
         wasSplit = now;
+        ui.postDelayed(this::updateDock, 300);
         if (now) { wantShow = false; hidePanel(); return; }
         if (splitting) return;
         ComponentName nav = navApp(this);
@@ -242,6 +249,7 @@ public class PanelService extends AccessibilityService {
         }
         if (up == keyboardUp) return;
         keyboardUp = up;
+        updateDock();
         if (up) hidePanel();
         else if (wantShow) ui.postDelayed(() -> { if (!keyboardUp && wantShow) showPanel(); }, 300);
     }
@@ -258,6 +266,7 @@ public class PanelService extends AccessibilityService {
     void showPanel() {
         if (prefs().getBoolean("panel_off", false) || splitLayout(this)) { hidePanel(); return; }
         if (attached) return;
+        mode = MODE_BUBBLE;   // 패널 없이 동그란 사진만 (아래 버튼 줄은 따로)
         build();
         try { wm.addView(root, lp); attached = true; } catch (Exception ignored) { }
     }
@@ -336,11 +345,13 @@ public class PanelService extends AccessibilityService {
             lp.y = floatY(lp.height, top);
             return;
         }
-        if (mode == MODE_BUBBLE) {
-            lp.width = dp(112);
-            lp.height = dp(112);
-            lp.x = dp(prefs().getInt("right_gap", 72));
-            lp.y = floatY(lp.height, top);
+        if (mode == MODE_BUBBLE) {   // 조금 큰 동그란 사진: 처음엔 오른쪽 가운데, 끌어서 옮기면 그 자리 기억
+            int sz = dp(100);
+            lp.width = sz;
+            lp.height = sz;
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.x = Math.max(0, Math.min(prefs().getInt("bub_x", screenW() - sz - dp(24)), screenW() - sz));
+            lp.y = Math.max(top, Math.min(prefs().getInt("bub_y", Math.round(screenH() * 0.40f)), screenH() - sz));
         }
     }
 
@@ -591,11 +602,188 @@ public class PanelService extends AccessibilityService {
             Bitmap bm = decode(photos.get(Math.max(0, photoIdx) % photos.size()), 300);
             if (bm != null) face.setImageBitmap(bm);
         }
-        face.setAlpha(0.92f);
+        face.setAlpha(0.95f);
         b.addView(face, new FrameLayout.LayoutParams(-1, -1));
-        // 누르면 펼치고, 끌면 위아래로 옮김
-        b.setOnTouchListener(moveOrOpen());
+        bubbleFace = face;
+        // 톡: 다음 사진 · 꾹: 설정 · 끌기: 옮기기
+        b.setOnTouchListener(bubbleTouch());
         return b;
+    }
+
+    private ImageView bubbleFace;
+
+    private View.OnTouchListener bubbleTouch() {
+        return new View.OnTouchListener() {
+            float sx, sy; int x0, y0; boolean moved, longDone;
+            final Runnable longPress = () -> { longDone = true; openHome("settings", -1); };
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        sx = e.getRawX(); sy = e.getRawY(); x0 = lp.x; y0 = lp.y;
+                        moved = false; longDone = false;
+                        ui.postDelayed(longPress, 700);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        if (longDone) return true;
+                        int dx = Math.round(e.getRawX() - sx), dy = Math.round(e.getRawY() - sy);
+                        if (!moved && Math.hypot(dx, dy) > dp(10)) { moved = true; ui.removeCallbacks(longPress); }
+                        if (moved) {
+                            lp.x = Math.max(0, Math.min(x0 + dx, screenW() - lp.width));
+                            lp.y = Math.max(statusBarH(), Math.min(y0 + dy, screenH() - lp.height));
+                            try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        ui.removeCallbacks(longPress);
+                        if (moved) prefs().edit().putInt("bub_x", lp.x).putInt("bub_y", lp.y).apply();
+                        else if (!longDone) bubbleNext();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        ui.removeCallbacks(longPress);
+                        return true;
+                }
+                return false;
+            }
+        };
+    }
+
+    private void bubbleNext() {
+        if (photos.isEmpty() || bubbleFace == null) return;
+        photoIdx = (photoIdx + 1) % photos.size();
+        Bitmap bm = decode(photos.get(photoIdx), 300);
+        if (bm == null) return;
+        final ImageView f = bubbleFace;
+        f.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+            f.setImageBitmap(bm);
+            f.animate().alpha(0.95f).setDuration(220).start();
+        }).start();
+    }
+
+    // ---------- 아래 버튼 줄: 튜브 · 브라우저 · 음악 · 전화 (네비가 앞에 있을 때·반반일 때만) ----------
+    private final List<View> dockViews = new ArrayList<>();
+    private boolean navFront = false, dockSplit = false;
+    private static final float[] DOCK_X = {0.25f, 0.40f, 0.71f, 0.87f};
+    private static final String[] DOCK_ICON = {"▶", "◎", "♪", "☎"};
+    private static final String[] DOCK_LABEL = {"튜브", "브라우저", "음악", "전화"};
+    private static final int[] DOCK_COLOR = {0xFFE04848, 0xFF4A6FD0, 0xFF2EA06C, 0xFF3C96DC};
+
+    void updateDock() {
+        boolean split = inSplit();
+        boolean want = !splitLayout(this) && !keyboardUp && !splitting && !MainActivity.otherScreen
+                && (split || navFront);
+        if (!want) { hideDock(); return; }
+        if (!dockViews.isEmpty() && dockSplit == split) return;
+        showDock(split);
+    }
+
+    private void hideDock() {
+        for (View v : dockViews) { try { wm.removeView(v); } catch (Exception ignored) { } }
+        dockViews.clear();
+    }
+
+    private void showDock(boolean split) {
+        hideDock();
+        dockSplit = split;
+        int W = screenW(), H = screenH();
+        int bw = dp(70), bh = dp(86), circle = dp(56);
+        boolean navRight = split && prefs().getBoolean("split_swap", false);
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            FrameLayout ring = new FrameLayout(this);
+            GradientDrawable outer = new GradientDrawable();
+            outer.setShape(GradientDrawable.OVAL);
+            outer.setColor(Color.parseColor("#CC14161C"));
+            outer.setStroke(dp(2), Color.parseColor("#DDFFFFFF"));
+            ring.setBackground(outer);
+            TextView ic = new TextView(this);
+            ic.setText(DOCK_ICON[i]);
+            ic.setTextColor(Color.WHITE);
+            ic.setTextSize(22);
+            ic.setGravity(Gravity.CENTER);
+            GradientDrawable inner = new GradientDrawable();
+            inner.setShape(GradientDrawable.OVAL);
+            inner.setColor(DOCK_COLOR[i]);
+            ic.setBackground(inner);
+            FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-1, -1);
+            il.setMargins(dp(5), dp(5), dp(5), dp(5));
+            ring.addView(ic, il);
+            col.addView(ring, new LinearLayout.LayoutParams(circle, circle));
+            TextView lab = new TextView(this);
+            lab.setText(DOCK_LABEL[i]);
+            lab.setTextColor(Color.WHITE);
+            lab.setTextSize(11);
+            lab.setPadding(dp(7), dp(1), dp(7), dp(2));
+            lab.setBackground(round(Color.parseColor("#AA000000"), dp(9)));
+            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-2, -2);
+            ll.topMargin = dp(3);
+            col.addView(lab, ll);
+            col.setOnClickListener(v -> dockTap(idx));
+            col.setOnLongClickListener(v -> { dockLong(idx); return true; });
+            float fx = split ? DOCK_X[i] * 0.5f + (navRight ? 0.5f : 0f) : DOCK_X[i];
+            WindowManager.LayoutParams p = new WindowManager.LayoutParams(bw, bh,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+            p.gravity = Gravity.TOP | Gravity.START;
+            p.x = Math.round(W * fx) - bw / 2;
+            p.y = Math.round(H * 0.80f) - circle / 2;
+            try { wm.addView(col, p); dockViews.add(col); } catch (Exception ignored) { }
+        }
+    }
+
+    private ComponentName dockApp(int i) {
+        String b = "com.gtman.browser/com.gtman.browser.";
+        switch (i) {
+            case 0: return resolve(this, b + "TubeActivity");
+            case 1: return resolve(this, b + "MainActivity");
+            case 2: return resolve(this, b + "MusicActivity");
+            default: return phoneApp();
+        }
+    }
+
+    /** 블루투스 전화 앱 찾기 (설정에서 골라 둔 게 있으면 그것) */
+    private ComponentName phoneApp() {
+        ComponentName cn = resolve(this, prefs().getString("dock_phone", null));
+        if (cn != null) return cn;
+        PackageManager pm = getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN);
+        q.addCategory(Intent.CATEGORY_LAUNCHER);
+        ComponentName best = null;
+        int bestScore = 0;
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+            String pkg = ri.activityInfo.packageName.toLowerCase(Locale.ROOT);
+            String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT);
+            int sc = 0;
+            if (pkg.equals("com.syu.bt")) sc = 100;
+            else if (label.contains("블루투스") || label.contains("bluetooth") || label.equals("bt")) sc = 60;
+            else if (label.contains("전화") || label.contains("phone") || label.contains("dialer")) sc = 40;
+            else if (pkg.contains(".bt") || pkg.contains("bluetooth")) sc = 30;
+            if (sc > bestScore) { bestScore = sc; best = new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name); }
+        }
+        return best;
+    }
+
+    /** 톡: 전체 화면 (반반일 땐 오른쪽만 바꿈) */
+    private void dockTap(int i) {
+        ComponentName cn = dockApp(i);
+        if (cn == null) { toast(DOCK_LABEL[i] + " 앱을 못 찾았어요"); return; }
+        if (inSplit()) { launchRight(cn); return; }
+        hideDock();
+        launchFull(this, cn);
+    }
+
+    /** 꾹: 왼쪽 네비 + 오른쪽 그 앱 반반 */
+    private void dockLong(int i) {
+        ComponentName cn = dockApp(i);
+        if (cn == null) { toast(DOCK_LABEL[i] + " 앱을 못 찾았어요"); return; }
+        hideDock();
+        launchRight(cn);
+        ui.postDelayed(this::updateDock, 3500);
     }
 
     private View.OnTouchListener moveOrOpen() {
@@ -1114,7 +1302,7 @@ public class PanelService extends AccessibilityService {
             buildSide();
             return;
         }
-        mode = m;
+        mode = MODE_BUBBLE;   // 패널은 없앰: 늘 동그란 사진
         boolean was = attached;
         hidePanel();
         if (was) showPanel();
