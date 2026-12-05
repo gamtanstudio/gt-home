@@ -347,7 +347,7 @@ public class PanelService extends AccessibilityService {
             return;
         }
         if (mode == MODE_BUBBLE) {   // 조금 큰 동그란 사진: 처음엔 오른쪽 가운데, 끌어서 옮기면 그 자리 기억
-            int sz = Math.max(dp(100), Math.round(screenW() * 0.085f));   // 화면이 크면 사진도 크게
+            int sz = dp(100);
             lp.width = sz;
             lp.height = sz;
             lp.gravity = Gravity.TOP | Gravity.START;
