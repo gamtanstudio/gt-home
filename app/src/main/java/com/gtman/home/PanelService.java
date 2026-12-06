@@ -1529,20 +1529,35 @@ public class PanelService extends AccessibilityService {
         int wait = 0;
         if (inSplit()) { performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); wait = 700; }
         ui.postDelayed(() -> {
-            launchFull(this, a);                                   // 왼쪽 앱을 먼저 맨 앞으로
-            ui.postDelayed(() -> {
+            if (!a.getPackageName().equals(lastPkg)) lastPkg = "";   // 이미 네비가 앞이면 바로 진행
+            launchFull(this, a);                                   // 왼쪽 앱(네비)을 먼저 맨 앞으로
+            // 네비가 진짜 맨 앞에 올 때까지 기다린 뒤에 반으로 접음 (안 그러면 다른 앱이 왼쪽에 붙음)
+            waitFor(() -> a.getPackageName().equals(lastPkg), 4000, () -> ui.postDelayed(() -> {
                 performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); // 그 앱을 왼쪽 반으로
-                ui.postDelayed(() -> {
+                waitFor(this::inSplit, 2500, () -> ui.postDelayed(() -> {
                     Intent i = new Intent(Intent.ACTION_MAIN);
                     i.addCategory(Intent.CATEGORY_LAUNCHER);
                     i.setComponent(b);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
                             | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                     try { startActivity(i); } catch (Exception ignored) { }
-                    ui.postDelayed(() -> splitting = false, 1500);
-                }, 900);
-            }, 800);
+                    ui.postDelayed(() -> { splitting = false; updateDock(); }, 1500);
+                }, 400));
+            }, 350));
         }, wait);
+    }
+
+    /** 조건이 맞을 때까지(최대 ms) 0.15초마다 보고, 맞거나 시간이 다 되면 다음 일 */
+    private void waitFor(java.util.function.BooleanSupplier cond, int ms, Runnable then) {
+        final long until = System.currentTimeMillis() + ms;
+        ui.post(new Runnable() {
+            @Override public void run() {
+                boolean ok;
+                try { ok = cond.getAsBoolean(); } catch (Exception e) { ok = false; }
+                if (ok || System.currentTimeMillis() > until) then.run();
+                else ui.postDelayed(this, 150);
+            }
+        });
     }
     private boolean splitting = false, wasSplit = false;
 
