@@ -1572,10 +1572,15 @@ public class PanelService extends AccessibilityService {
         ui.postDelayed(() -> {
             if (!a.getPackageName().equals(lastPkg)) lastPkg = "";   // 이미 네비가 앞이면 바로 진행
             launchFull(this, a);                                   // 왼쪽 앱(네비)을 먼저 맨 앞으로
+            final long t0 = System.currentTimeMillis();
             // 네비가 진짜 맨 앞에 올 때까지 기다린 뒤에 반으로 접음 (안 그러면 다른 앱이 왼쪽에 붙음)
             waitFor(() -> a.getPackageName().equals(lastPkg), 4000, () -> ui.postDelayed(() -> {
+                boolean navOk = a.getPackageName().equals(lastPkg);
+                splitLog("① " + (navOk ? "네비 앞에 뜸 " + (System.currentTimeMillis() - t0) / 100 / 10f + "초"
+                        : "네비가 안 떠서 그냥 진행 (앞 앱: " + shortPkg(lastPkg) + ")"));
                 performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); // 그 앱을 왼쪽 반으로
                 waitFor(this::inSplit, 2500, () -> ui.postDelayed(() -> {
+                    splitLog("② " + (inSplit() ? "반으로 접힘" : "반으로 안 접힘") + " → ③ 오른쪽 " + shortPkg(b.getPackageName()));
                     Intent i = new Intent(Intent.ACTION_MAIN);
                     i.addCategory(Intent.CATEGORY_LAUNCHER);
                     i.setComponent(b);
@@ -1586,6 +1591,19 @@ public class PanelService extends AccessibilityService {
                 }, 400));
             }, 350));
         }, wait);
+    }
+
+    /** 반반 만드는 단계를 잠깐 화면에 보여 줌 (원인 찾기용, 설정에서 끌 수 있게 나중에) */
+    private void splitLog(String m) {
+        if (prefs().getBoolean("split_log", true)) toast(m);
+    }
+
+    private static String shortPkg(String p) {
+        if (p == null || p.isEmpty()) return "?";
+        if (p.contains("nmap")) return "네이버지도";
+        if (p.equals("com.gtman.browser")) return "GT";
+        int k = p.lastIndexOf('.');
+        return k >= 0 ? p.substring(k + 1) : p;
     }
 
     /** 조건이 맞을 때까지(최대 ms) 0.15초마다 보고, 맞거나 시간이 다 되면 다음 일 */
@@ -1686,7 +1704,8 @@ public class PanelService extends AccessibilityService {
 
     /** 네비와 다른 화면을 반반으로. 설정에서 자리를 바꾸면 순서가 바뀜 */
     private void splitWithNav(ComponentName nav, ComponentName other) {
-        if (prefs().getBoolean("split_swap", false)) launchSplit(other, nav);
+        // 지금 방식(네비 + 위 버튼)은 항상 왼쪽이 네비. 예전 '자리 바꾸기' 설정은 반반(예전) 방식에서만
+        if (splitLayout(this) && prefs().getBoolean("split_swap", false)) launchSplit(other, nav);
         else launchSplit(nav, other);
     }
 
