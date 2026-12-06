@@ -666,9 +666,11 @@ public class PanelService extends AccessibilityService {
         box.setBackground(round(Color.parseColor("#EE14161C"), dp(18)));
         TextView apps = pillBtn("▦  전체 앱", v -> { hideBubbleMenu(); openHome("apps", -1); });
         TextView set = pillBtn("⚙  설정", v -> { hideBubbleMenu(); openHome("settings", -1); });
-        apps.setTextSize(17); set.setTextSize(17);
+        TextView mem = pillBtn("🧹  메모리 정리", v -> { hideBubbleMenu(); cleanMemory(false); });
+        apps.setTextSize(17); set.setTextSize(17); mem.setTextSize(17);
         box.addView(apps);
         box.addView(set);
+        box.addView(mem);
         box.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { hideBubbleMenu(); return true; }
             return false;
@@ -685,6 +687,45 @@ public class PanelService extends AccessibilityService {
         p.y = Math.max(statusBarH(), lp.y + lp.height / 2 - dp(50));
         try { wm.addView(box, p); bubbleMenu = box; } catch (Exception ignored) { }
         ui.postDelayed(this::hideBubbleMenu, 6000);
+    }
+
+    /** 메모리 정리: 직접 깐 앱 중 뒤에서 노는 것만 정리 (네비·싼슬라·GT 앱·음악·전화·기본 앱은 그대로) */
+    void cleanMemory(boolean quiet) {
+        final android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am == null) return;
+        final long before = availMem(am);
+        java.util.Set<String> keep = new java.util.HashSet<>();
+        keep.add(getPackageName());
+        keep.add("com.gtman.browser");
+        keep.add("com.gtman.hud");
+        ComponentName nav = navApp(this);
+        if (nav != null) keep.add(nav.getPackageName());
+        ComponentName mus = musicApp(this);
+        if (mus != null) keep.add(mus.getPackageName());
+        ComponentName ph = phoneApp();
+        if (ph != null) keep.add(ph.getPackageName());
+        if (lastPkg != null) keep.add(lastPkg);                       // 지금 보고 있는 앱
+        if (ctrl != null) keep.add(ctrl.getPackageName());            // 지금 소리 내는 앱
+        String ime = defaultIme();
+        if (ime != null) keep.add(ime);
+        int n = 0;
+        for (android.content.pm.ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
+            if ((ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) continue;   // 기본 앱은 안 건드림
+            if (keep.contains(ai.packageName)) continue;
+            try { am.killBackgroundProcesses(ai.packageName); n++; } catch (Exception ignored) { }
+        }
+        if (quiet) return;
+        final int count = n;
+        ui.postDelayed(() -> {
+            long after = availMem(am);
+            toast(String.format(Locale.KOREA, "메모리 정리 · 남은 메모리 %.1fGB → %.1fGB", before / 1e9, after / 1e9));
+        }, 1500);
+    }
+
+    private static long availMem(android.app.ActivityManager am) {
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        am.getMemoryInfo(mi);
+        return mi.availMem;
     }
 
     private void bubbleNext() {
@@ -2007,6 +2048,7 @@ public class PanelService extends AccessibilityService {
 
     private void onNewDrive() {
         startLocation();
+        ui.postDelayed(() -> cleanMemory(true), 3000);   // 시동 걸 때 한 번 메모리 정리
         if (prefs().getBoolean("start_sound", true)) ui.postDelayed(this::playStart, 1500);
         if (prefs().getBoolean("auto_music", true)) ui.postDelayed(this::resumeMusic, prefs().getBoolean("start_sound", true) ? 9000 : 4000);
         if (prefs().getBoolean("commute_ask", true)) ui.postDelayed(this::maybeCommute, 2000);
