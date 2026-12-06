@@ -1581,12 +1581,7 @@ public class PanelService extends AccessibilityService {
                 performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN); // 그 앱을 왼쪽 반으로
                 waitFor(this::inSplit, 2500, () -> ui.postDelayed(() -> {
                     splitLog("② " + (inSplit() ? "반으로 접힘" : "반으로 안 접힘") + " → ③ 오른쪽 " + shortPkg(b.getPackageName()));
-                    Intent i = new Intent(Intent.ACTION_MAIN);
-                    i.addCategory(Intent.CATEGORY_LAUNCHER);
-                    i.setComponent(b);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
-                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                    try { startActivity(i); } catch (Exception ignored) { }
+                    launchSecondary(b);   // 오른쪽 칸에 콕 집어서 (왼쪽 네비를 밀어내지 않게)
                     ui.postDelayed(() -> { splitting = false; updateDock(); }, 1500);
                 }, 400));
             }, 350));
@@ -1720,11 +1715,26 @@ public class PanelService extends AccessibilityService {
         rightApp = cn;
         rightPkg = cn.getPackageName();
         if (!inSplit()) { ComponentName nav = navApp(this); if (nav != null) { splitWithNav(nav, cn); return; } }
+        launchSecondary(cn);
+    }
+
+    /** 반반의 오른쪽(둘째) 칸에 앱을 띄움. '옆 칸에 띄우기'는 기준 칸이 헷갈리면 왼쪽 네비 자리로 들어가 버려서,
+     *  안드로이드에 "둘째 칸"이라고 직접 지정함 */
+    private void launchSecondary(ComponentName cn) {
         Intent i = new Intent(Intent.ACTION_MAIN);
         i.addCategory(Intent.CATEGORY_LAUNCHER);
         i.setComponent(cn);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        try { startActivity(i); } catch (Exception ignored) { }
+        try {
+            ActivityOptions o = ActivityOptions.makeBasic();
+            try {
+                Method m = ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class);
+                m.invoke(o, 4); // 4 = 반반 둘째 칸
+            } catch (Throwable ignored) { }
+            startActivity(i, o.toBundle());
+        } catch (Exception e) {
+            try { startActivity(i); } catch (Exception ignored) { }
+        }
     }
 
     /** 오른쪽 앱을 전체 화면으로 */
