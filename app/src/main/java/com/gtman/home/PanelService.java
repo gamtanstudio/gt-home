@@ -136,7 +136,7 @@ public class PanelService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { checkSplit(); checkKeyboard(); return; }
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { checkSplit(); checkKeyboard(); checkShade(); return; }
         if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence p = e.getPackageName();
         if (p == null) return;
@@ -147,6 +147,7 @@ public class PanelService extends AccessibilityService {
             String txt = sb.toString().trim();
             if (!txt.isEmpty()) { MediaListener.callText = txt; MediaListener.callAt = System.currentTimeMillis(); }
         }
+        if (pkg.equals("com.android.systemui")) checkShade();
         if (pkg.equals("com.android.systemui") || pkg.contains("inputmethod") || pkg.contains("keyboard")
                 || pkg.equals(defaultIme())) return;
         if (splitLayout(this)) { onSplitEvent(pkg, e.getClassName()); return; }
@@ -216,6 +217,27 @@ public class PanelService extends AccessibilityService {
             wantShow = true;
             ui.postDelayed(() -> { if (wantShow && !keyboardUp && !inSplit()) showPanel(); }, 400);
         }
+    }
+
+    /** 위에서 내리는 빠른 설정 창이 내려와 있으면 버튼 줄을 숨김 (겹쳐 보이지 않게) */
+    private boolean shadeDown = false;
+    private void checkShade() {
+        boolean down = false;
+        try {
+            android.graphics.Rect r = new android.graphics.Rect();
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                w.getBoundsInScreen(r);
+                if (r.height() < screenH() / 3) continue;
+                android.view.accessibility.AccessibilityNodeInfo n = w.getRoot();
+                if (n == null) continue;
+                CharSequence wp = n.getPackageName();
+                if (wp != null && wp.toString().equals("com.android.systemui")) { down = true; break; }
+            }
+        } catch (Exception ignored) { }
+        if (down == shadeDown) return;
+        shadeDown = down;
+        updateDock();
     }
 
     private void checkKeyboard() {
@@ -347,7 +369,7 @@ public class PanelService extends AccessibilityService {
             return;
         }
         if (mode == MODE_BUBBLE) {   // 조금 큰 동그란 사진: 처음엔 오른쪽 가운데, 끌어서 옮기면 그 자리 기억
-            int sz = dp(100);
+            int sz = bubbleSize();
             lp.width = sz;
             lp.height = sz;
             lp.gravity = Gravity.TOP | Gravity.START;
@@ -600,18 +622,45 @@ public class PanelService extends AccessibilityService {
         ring.setStroke(dp(2), Color.parseColor("#AAFFFFFF"));
         b.setBackground(ring);
         if (!photos.isEmpty()) {
-            Bitmap bm = decode(photos.get(Math.max(0, photoIdx) % photos.size()), 300);
+            Bitmap bm = decode(photos.get(Math.max(0, photoIdx) % photos.size()), 400);
             if (bm != null) face.setImageBitmap(bm);
         }
         face.setAlpha(0.95f);
         b.addView(face, new FrameLayout.LayoutParams(-1, -1));
         bubbleFace = face;
-        // 톡: 다음 사진 · 꾹: 설정 · 끌기: 옮기기
+        // 톡: 크게↔작게 · 꾹: 메뉴 · 끌기: 옮기기 · 30초마다 자동 다음 사진
         b.setOnTouchListener(bubbleTouch());
+        ui.removeCallbacks(autoNext);
+        ui.postDelayed(autoNext, 30000);
         return b;
     }
 
     private ImageView bubbleFace;
+
+    /** 사진 크기: 평소 크게(160), 톡 누르면 작게(60) */
+    private int bubbleSize() { return dp(prefs().getBoolean("bub_small", false) ? 60 : 160); }
+
+    /** 톡: 크게 ↔ 작게 (가운데 자리는 그대로) */
+    private void bubbleToggle() {
+        boolean small = !prefs().getBoolean("bub_small", false);
+        int cx = lp.x + lp.width / 2, cy = lp.y + lp.height / 2;
+        prefs().edit().putBoolean("bub_small", small).apply();
+        int sz = bubbleSize();
+        lp.width = sz; lp.height = sz;
+        lp.x = Math.max(0, Math.min(cx - sz / 2, screenW() - sz));
+        lp.y = Math.max(statusBarH(), Math.min(cy - sz / 2, screenH() - sz));
+        prefs().edit().putInt("bub_x", lp.x).putInt("bub_y", lp.y).apply();
+        try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
+    }
+
+    /** 30초마다 다음 사진 */
+    private final Runnable autoNext = new Runnable() {
+        @Override public void run() {
+            ui.removeCallbacks(this);
+            if (mode == MODE_BUBBLE && attached && bubbleFace != null && bubbleFace.isAttachedToWindow()) bubbleNext();
+            ui.postDelayed(this, 30000);
+        }
+    };
 
     private View.OnTouchListener bubbleTouch() {
         return new View.OnTouchListener() {
@@ -638,7 +687,7 @@ public class PanelService extends AccessibilityService {
                     case MotionEvent.ACTION_UP:
                         ui.removeCallbacks(longPress);
                         if (moved) prefs().edit().putInt("bub_x", lp.x).putInt("bub_y", lp.y).apply();
-                        else if (!longDone) bubbleNext();
+                        else if (!longDone) bubbleToggle();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         ui.removeCallbacks(longPress);
@@ -666,11 +715,9 @@ public class PanelService extends AccessibilityService {
         box.setBackground(round(Color.parseColor("#EE14161C"), dp(18)));
         TextView apps = pillBtn("▦  전체 앱", v -> { hideBubbleMenu(); openHome("apps", -1); });
         TextView set = pillBtn("⚙  설정", v -> { hideBubbleMenu(); openHome("settings", -1); });
-        TextView mem = pillBtn("🧹  메모리 정리", v -> { hideBubbleMenu(); cleanMemory(false); });
-        apps.setTextSize(17); set.setTextSize(17); mem.setTextSize(17);
+        apps.setTextSize(17); set.setTextSize(17);
         box.addView(apps);
         box.addView(set);
-        box.addView(mem);
         box.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { hideBubbleMenu(); return true; }
             return false;
@@ -731,7 +778,7 @@ public class PanelService extends AccessibilityService {
     private void bubbleNext() {
         if (photos.isEmpty() || bubbleFace == null) return;
         photoIdx = (photoIdx + 1) % photos.size();
-        Bitmap bm = decode(photos.get(photoIdx), 300);
+        Bitmap bm = decode(photos.get(photoIdx), 400);
         if (bm == null) return;
         final ImageView f = bubbleFace;
         f.animate().alpha(0f).setDuration(180).withEndAction(() -> {
@@ -749,7 +796,7 @@ public class PanelService extends AccessibilityService {
 
     void updateDock() {
         boolean split = inSplit();
-        boolean want = !splitLayout(this) && !keyboardUp && !splitting && !MainActivity.otherScreen
+        boolean want = !splitLayout(this) && !keyboardUp && !splitting && !MainActivity.otherScreen && !shadeDown
                 && (split || navFront);
         if (!want) { hideDock(); return; }
         if (!dockViews.isEmpty() && dockSplit == split) return;
