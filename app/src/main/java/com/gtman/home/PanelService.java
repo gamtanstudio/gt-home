@@ -622,7 +622,7 @@ public class PanelService extends AccessibilityService {
         ring.setStroke(dp(2), Color.parseColor("#AAFFFFFF"));
         b.setBackground(ring);
         if (!photos.isEmpty()) {
-            Bitmap bm = decode(photos.get(Math.max(0, photoIdx) % photos.size()), 400);
+            Bitmap bm = decode(photos.get(Math.max(0, photoIdx) % photos.size()), 700);
             if (bm != null) face.setImageBitmap(bm);
         }
         face.setAlpha(0.95f);
@@ -638,7 +638,7 @@ public class PanelService extends AccessibilityService {
     private ImageView bubbleFace;
 
     /** 사진 크기: 평소 크게(160), 톡 누르면 작게(60) */
-    private int bubbleSize() { return dp(prefs().getBoolean("bub_small", false) ? 60 : 160); }
+    private int bubbleSize() { return prefs().getBoolean("bub_small", false) ? dp(60) : Math.min(dp(320), Math.round(screenH() * 0.6f)); }
 
     /** 톡: 크게 ↔ 작게 (가운데 자리는 그대로) */
     private void bubbleToggle() {
@@ -778,7 +778,7 @@ public class PanelService extends AccessibilityService {
     private void bubbleNext() {
         if (photos.isEmpty() || bubbleFace == null) return;
         photoIdx = (photoIdx + 1) % photos.size();
-        Bitmap bm = decode(photos.get(photoIdx), 400);
+        Bitmap bm = decode(photos.get(photoIdx), 700);
         if (bm == null) return;
         final ImageView f = bubbleFace;
         f.animate().alpha(0f).setDuration(180).withEndAction(() -> {
